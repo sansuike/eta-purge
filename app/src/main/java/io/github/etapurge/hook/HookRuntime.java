@@ -47,6 +47,7 @@ public final class HookRuntime {
     private static volatile ApplicationInfo targetInfo;
     private static volatile ClassLoader targetLoader;
     private static volatile Context hostContext;
+    private static volatile String targetPackage = PurgeConfig.TARGET_PACKAGE;
     private static volatile String processName = "";
     private static volatile boolean receiverRegistered;
     private static volatile long startedAt = System.currentTimeMillis();
@@ -81,10 +82,10 @@ public final class HookRuntime {
     public static final String LEGACY_LOG_FILE = LEGACY_ROOT + "/hook.log";
     public static final String LEGACY_CONFIG_FILE = LEGACY_ROOT + "/config.json";
 
-    /** 依次尝试的候选目录（新目录 → 应用外部目录 → 旧目录）。 */
+    /** 依次尝试的候选目录（宿主外部目录 → 当前目标目录 → 其余目标目录 → 模块目录 → 旧目录）。 */
     public static java.util.List<String> candidateDirs() {
-        java.util.List<String> out = new java.util.ArrayList<>();
-        // 注入进程跑在目标应用（Eta）的 uid 下，Android scoped storage 不允许它
+        java.util.LinkedHashSet<String> out = new java.util.LinkedHashSet<>();
+        // 注入进程跑在目标应用的 uid 下，Android scoped storage 不允许它
         // 在 io.github.etapurge 的外部目录里创建/写入文件。因此首选目标应用自己的
         // getExternalFilesDir()，模块 UI 侧按同一路径读取。
         try {
@@ -95,13 +96,18 @@ public final class HookRuntime {
             }
         } catch (Throwable ignored) {
         }
-        out.add(TARGET_FILES_DIR);
-        out.add(TARGET_FILES_DIR_ALT);
+        String activePkg = targetPackage();
+        out.add(PurgeConfig.targetFilesDir(activePkg));
+        out.add(PurgeConfig.targetFilesDirAlt(activePkg));
+        for (String pkg : PurgeConfig.TARGET_PACKAGES) {
+            out.add(PurgeConfig.targetFilesDir(pkg));
+            out.add(PurgeConfig.targetFilesDirAlt(pkg));
+        }
         out.add(SHARED_ROOT);
         out.add(SHARED_ROOT_ALT);
         out.add(LEGACY_ROOT);
         out.add(LEGACY_ROOT_OLD);
-        return out;
+        return new java.util.ArrayList<>(out);
     }
 
     public static String firstWritableDir() {
@@ -263,8 +269,34 @@ public final class HookRuntime {
         return hostContext;
     }
 
+    public static void setTargetPackage(String pkg) {
+        if (PurgeConfig.isTargetPackage(pkg)) {
+            targetPackage = pkg;
+        }
+    }
+
+    public static String targetPackage() {
+        if (PurgeConfig.isTargetPackage(targetPackage)) return targetPackage;
+        ApplicationInfo info = targetInfo;
+        if (info != null && PurgeConfig.isTargetPackage(info.packageName)) return info.packageName;
+        Context c = hostContext;
+        if (c != null && PurgeConfig.isTargetPackage(c.getPackageName())) return c.getPackageName();
+        String p = processName;
+        if (p != null) {
+            int colon = p.indexOf(':');
+            String base = colon > 0 ? p.substring(0, colon) : p;
+            if (PurgeConfig.isTargetPackage(base)) return base;
+        }
+        return PurgeConfig.TARGET_PACKAGE;
+    }
+
     public static void setProcessName(String name) {
         processName = name == null ? "" : name;
+        int colon = processName.indexOf(':');
+        String base = colon > 0 ? processName.substring(0, colon) : processName;
+        if (PurgeConfig.isTargetPackage(base)) {
+            targetPackage = base;
+        }
     }
 
     public static String processName() {
@@ -447,7 +479,7 @@ public final class HookRuntime {
         try {
             Context c = hostContext;
             if (c != null) {
-                PackageInfo pi = c.getPackageManager().getPackageInfo(PurgeConfig.TARGET_PACKAGE, 0);
+                PackageInfo pi = c.getPackageManager().getPackageInfo(targetPackage(), 0);
                 return pi.versionName == null ? "" : pi.versionName;
             }
         } catch (Throwable ignored) {
@@ -459,7 +491,7 @@ public final class HookRuntime {
         try {
             Context c = hostContext;
             if (c != null) {
-                PackageInfo pi = c.getPackageManager().getPackageInfo(PurgeConfig.TARGET_PACKAGE, 0);
+                PackageInfo pi = c.getPackageManager().getPackageInfo(targetPackage(), 0);
                 return pi.getLongVersionCode();
             }
         } catch (Throwable ignored) {
@@ -507,6 +539,7 @@ public final class HookRuntime {
             o.put("contextSource", contextSource);
             o.put("moduleVersionName", moduleVersionName());
             o.put("moduleVersionCode", moduleVersionCode());
+            o.put("targetPackage", targetPackage());
             o.put("targetVersionName", targetVersionName());
             o.put("targetVersionCode", targetVersionCode());
             o.put("startedAt", startedAt);
@@ -646,10 +679,9 @@ public final class HookRuntime {
         }
     }
 
-    /** 当前注入进程是否为目标主进程（非 :voice / :recognition 等辅助进程）。 */
+    /** 当前注入进程是否为目标主进程（非 :voice / :recognition / :crash 等辅助进程）。 */
     public static boolean isMainProcess() {
-        String p = processName;
-        return p != null && p.equals(PurgeConfig.TARGET_PACKAGE);
+        return PurgeConfig.isTargetPackage(processName);
     }
 
     /** 最近一次状态落盘失败原因；空字符串表示成功。 */
@@ -703,7 +735,8 @@ public final class HookRuntime {
             b.append("python3 -c \"import androguard\" 2>/dev/null || pip install --quiet androguard\n");
             b.append("python3 \"$SCRIPT\" \"$APK\" --out \"$OUT\" || exit 1\n");
             b.append("echo \"已写入 $OUT\"\n");
-            b.append("am force-stop io.github.mangi.eta 2>/dev/null || true\n");
+            String activePkg = targetPackage();
+            b.append("am force-stop ").append(activePkg).append(" 2>/dev/null || true\n");
             b.append("echo \"请重新打开 Eta，然后查看 hook-status.json 的 source 是否为 override\"\n");
             try (FileOutputStream os = new FileOutputStream(sh)) {
                 os.write(b.toString().getBytes(StandardCharsets.UTF_8));

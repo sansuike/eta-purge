@@ -11,14 +11,14 @@
 我刚升级了 Eta，可能锚点变了。请按下面步骤自适应，不要重装模块：
 
 1. 读 /sdcard/io.github.etapurge/hook-status.json，列出 targets 里 state=missing 的项；
-2. 找到本机 Eta 的 APK：
-   pm path io.github.mangi.eta   # 或 ls /data/app/*/io.github.mangi.eta-*/base.apk
+2. 找到本机 Eta / Eta Flat 的 APK：
+   pm path io.github.mangi.eta.coexist   # 共存版；主线版用 pm path io.github.mangi.eta
 3. 运行：pip install androguard
    python3 tools/reanchor.py <上一步的 base.apk> \
-       --out /sdcard/io.github.etapurge/targets.json
-   脚本会按“参数个数 + 返回类型 + 字符串锚点”自动定位 5 个目标并写 JSON；
+       --out /sdcard/Android/data/io.github.etapurge/files/targets.json
+   脚本会按“参数个数 + 返回类型 + 字符串锚点”自动定位目标并写 JSON（Eta Flat 自动跳过已移除的 subagent.envelope）；
 4. 输出里若出现 [MISS]，把 targets.json 与 hook.log 一起交给我；
-5. 全部 [OK] 后：强停 Eta（am force-stop io.github.mangi.eta）再打开，
+5. 全部 [OK]（或 Eta Flat 下 subagent.envelope 显示 [SKIP/FLAT]）后：强停目标应用（am force-stop io.github.mangi.eta.coexist 或 io.github.mangi.eta）再打开，
    读 hook-status.json 确认每个 target 的 source 变成 override、state 是 installed；
 6. 发一条对话，确认 hook.log 出现 prompt.inject.applied 或 request.inject.applied。
 ```

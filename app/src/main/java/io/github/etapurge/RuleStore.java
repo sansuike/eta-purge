@@ -19,10 +19,14 @@ public final class RuleStore {
     public static final String FILE_NAME = "rules.json";
     private static final String LEGACY_NAME = "etapurge-rules.json";
     private static final String[] DIRS = {
-            // 注入进程跑在 Eta uid 下，只能写 Eta 自己的外部目录；
-            // 这里必须把该目录排在前面，否则永远命中模块目录里的旧快照。
+            // 注入进程跑在目标应用 uid 下，只能写各自外部目录；
+            // 覆盖 Eta Flat 共存版、主线版、开发版后再回退模块目录。
+            "/sdcard/Android/data/io.github.mangi.eta.coexist/files",
+            "/storage/emulated/0/Android/data/io.github.mangi.eta.coexist/files",
             "/sdcard/Android/data/io.github.mangi.eta/files",
             "/storage/emulated/0/Android/data/io.github.mangi.eta/files",
+            "/sdcard/Android/data/io.github.mangi.eta.dev/files",
+            "/storage/emulated/0/Android/data/io.github.mangi.eta.dev/files",
             ConfigSync.SHARED_CONFIG_DIR,
             ConfigSync.SHARED_CONFIG_DIR_ALT,
             "/sdcard/io.github.etapurge",

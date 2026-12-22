@@ -23,8 +23,13 @@ import zipfile
 TARGETS = {
     "prompt.messages": {
         "desc": "系统提示词注入点 (AgentPromptBuilder.buildSystemMessages)",
-        "anchors": [["<identity>", "<principles>"], ["<principles>", "<tool_routing>"],
-                    ["</gui>", "</style>"], ["手机状态、个人记录或实时信息"]],
+        "anchors": [
+            ["<identity>", "<principles>"],
+            ["<principles>", "<tool_routing>"],
+            ["</gui>", "</style>"],
+            ["memory_get", "skills_read"],
+            ["手机状态、个人记录或实时信息"],
+        ],
     },
     "retry.complete": {
         "desc": "模型响应重试点 (AgentModelRetry.complete)",
@@ -32,18 +37,25 @@ TARGETS = {
     },
     "compaction.compact": {
         "desc": "上下文压缩兜底点 (AgentContextSession.compact)",
-        "anchors": [["CONTEXT_CHECKPOINT_FAILED"], ["CONTEXT_SUMMARY_FAILED"],
-                    ["CONTEXT_NOT_COMPACTABLE"]],
+        "anchors": [
+            ["CONTEXT_CHECKPOINT_FAILED", "CONTEXT_SUMMARY_FAILED"],
+            ["CONTEXT_CHECKPOINT_FAILED"],
+            ["CONTEXT_SUMMARY_FAILED"],
+            ["CONTEXT_NOT_COMPACTABLE"],
+        ],
     },
     "permission.permissions": {
         "desc": "运行时权限策略点 (AgentRuntimePolicy.permissions)",
-        "anchors": [["agent_terminal_tools", "agent_browser_tools", "agent_subagent_enabled"],
-                    ["agent_terminal_tools", "agent_browser_tools"],
-                    ["agent_auto_compaction_enabled", "agent_subagent_enabled"]],
+        "anchors": [
+            ["agent_terminal_tools", "agent_browser_tools", "agent_subagent_enabled"],
+            ["agent_terminal_tools", "agent_browser_tools"],
+            ["agent_auto_compaction_enabled", "agent_subagent_enabled"],
+        ],
     },
     "subagent.envelope": {
-        "desc": "子代理上下文信封 (SubagentContextEnvelope.wrapInitialPrompt)",
+        "desc": "子代理上下文信封 (仅旧版 Eta 4.0.x；Eta Flat 已重构为单层 SubagentProfile)",
         "anchors": [["delegation_depth: 1/1"], ["delegation_depth:"], ["subagent_context>"]],
+        "optional_in_flat": True,
     },
 }
 
@@ -83,9 +95,7 @@ def validate(target_id, desc, method_desc, method_name):
     if target_id == "retry.complete":
         return len(params) == 7 and params[0] == "I" and ret != "V"
     if target_id == "compaction.compact":
-        if ret == "V" or len(params) < 2 or len(params) > 3:
-            return False
-        return params[-1] == "I"
+        return ret == "V" and len(params) <= 6
     if target_id == "permission.permissions":
         return len(params) == 1 and params[0] == "Landroid/content/SharedPreferences;"
     if target_id == "subagent.envelope":
@@ -158,8 +168,16 @@ def main():
                                    m.get_name(), strings))
     print(f"扫描 {len(dex_names)} 个 dex，含字符串常量方法 {len(per_method)} 个")
 
+    flat_subagent = any(
+        any("SUBAGENT_TOOL_FORBIDDEN" in s or "Subagent（子智能体）" in s for s in strings)
+        for (_, _, strings) in per_method
+    )
+    if flat_subagent:
+        print("检测到 Eta Flat 单层并发 SubagentProfile 架构（无需 subagent.envelope）")
+
     result = {}
     problems = []
+    skipped = set()
     for target_id, spec in TARGETS.items():
         found = None
         for anchors in spec["anchors"]:
@@ -175,6 +193,9 @@ def main():
         if found:
             result[target_id] = found
             print(f"[OK] {target_id}: {found}")
+        elif flat_subagent and spec.get("optional_in_flat"):
+            skipped.add(target_id)
+            print(f"[SKIP/FLAT] {target_id}: Eta Flat 已移除旧版 SubagentContextEnvelope")
         else:
             print(f"[MISS] {target_id} ({spec['desc']})：所有锚点组都没唯一命中")
 
@@ -184,17 +205,17 @@ def main():
     print("已写入 " + args.out)
 
     if args.print_java:
-        print("\n// 可直接替换 TargetResolver.KNOWN_402 的值")
+        print("\n// 可直接用于目标映射参考")
         for k, v in result.items():
-            print(f'KNOWN_402.put("{k}",\n        "{v}");')
+            print(f'KNOWN.put("{k}",\n        "{v}");')
 
     for p in problems:
         print("注意：" + p)
-    missing = [k for k in TARGETS if k not in result]
+    missing = [k for k in TARGETS if k not in result and k not in skipped]
     if missing:
         print("缺失项：" + ", ".join(missing) + " —— 把本文件与 hook.log 一起交给维护者")
         return 1
-    print("全部 5 项定位成功：强停 Eta 再打开，状态页应显示 source=override")
+    print(f"定位完成（命中 {len(result)} 项，跳过 {len(skipped)} 项）：强停目标应用再打开，状态页应显示 source=override")
     return 0
 
 

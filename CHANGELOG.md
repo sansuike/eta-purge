@@ -1,5 +1,32 @@
 # Changelog
 
+## 1.9.0（Eta Flat 适配版）
+
+> 适配 [ZhengNan-dev/eta-flat](https://github.com/ZhengNan-dev/eta-flat)（v4.7.2，含独立共存变体 `io.github.mangi.eta.coexist`），同时保持对原版 `Mangi-11/Eta` 的兼容。
+
+### 多包名与作用域适配
+
+- 静态作用域 `scope.list` 与 `AndroidManifest.xml` `<queries>` 同时覆盖：
+  - `io.github.mangi.eta`（原版 Eta / Eta Flat 覆盖版）
+  - `io.github.mangi.eta.coexist`（Eta Flat 独立共存版）
+  - `io.github.mangi.eta.dev`（Debug 开发版）
+- `ModuleMain`、`HookRuntime`、`HookInstaller`、`Bridge`、`RuleStore`、`UpdateManager` 全面移除单包名硬编码，按运行进程实际包名读写目录、拉取状态广播与导出诊断包。
+- `minSdk` 调整为 33，与 Eta Flat 保持一致。
+
+### Hook 锚点与 Eta Flat 架构适配
+
+- `TargetResolver` 仅在 `versionCode == 2026121601`（原版 Eta 4.0.2）时才使用 `KNOWN_402`，防止在 Eta Flat 上误命中旧混淆符号；缓存文件名加入 APK 文件大小与修改时间指纹，解决早期无 Context（`versionCode=0`）时升级后命中陈旧缓存的问题。
+- `prompt.messages` 补充 `["memory_get", "skills_read"]` 备选锚点组，覆盖 `buildCoreSystemPrompt` 未内联时的直接定位；`compaction.compact` 放宽默认参数裁剪形态校验（同步修复 `tools/reanchor.py` 的 void 返回值判定缺陷）。
+- 识别 Eta Flat 单层并发 `SubagentProfile`/`SubagentExecutor` 架构：将已移除的旧版 `subagent.envelope` 与 `subagent.guard` 优雅标记为 `unsupported`（不误报故障或触发 `repair.sh`）。
+
+### 56 项提示词清洗补丁同步
+
+- 更新 `#14`、`#15`、`#45`、`#48`、`#54` 正则，兼容 Eta Flat 4.7.2 新增/改写的外部数据说明、意图播报、子代理派发、持久记忆与工具路由（保留 `inspect_app_runtime` 透视提示）文案。
+
+### Windows 本地构建支持
+
+- 新增 `scripts/build-local.ps1`，支持在 Windows 环境通过本地 Android SDK 35 与 JDK 17+ 直接构建、4 字节对齐、签名并执行 `check-apk.py` 静态校验。
+
 ## 1.8.0（最终版）
 
 > 集中修复此前积累的各类问题，作为功能定型版本；后续不再频繁迭代，仅在必要时不定期更新。

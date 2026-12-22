@@ -85,17 +85,45 @@ public final class UpdateManager {
         return o;
     }
 
+    public static java.util.List<String> installedTargetPackages(Context ctx) {
+        java.util.List<String> out = new java.util.ArrayList<>();
+        if (ctx == null) return out;
+        PackageManager pm = ctx.getPackageManager();
+        for (String pkg : PurgeConfig.TARGET_PACKAGES) {
+            try {
+                pm.getPackageInfo(pkg, 0);
+                out.add(pkg);
+            } catch (Throwable ignored) {
+            }
+        }
+        return out;
+    }
+
+    public static String resolveInstalledPackage(Context ctx) {
+        java.util.List<String> installed = installedTargetPackages(ctx);
+        return installed.isEmpty() ? PurgeConfig.TARGET_PACKAGE : installed.get(0);
+    }
+
     public static String etaVersionName(Context ctx) {
+        return etaVersionName(ctx, resolveInstalledPackage(ctx));
+    }
+
+    public static String etaVersionName(Context ctx, String pkg) {
         try {
-            return ctx.getPackageManager().getPackageInfo(PurgeConfig.TARGET_PACKAGE, 0).versionName;
+            String v = ctx.getPackageManager().getPackageInfo(pkg, 0).versionName;
+            return v == null ? "" : v;
         } catch (Throwable t) {
             return "";
         }
     }
 
     public static long etaVersionCode(Context ctx) {
+        return etaVersionCode(ctx, resolveInstalledPackage(ctx));
+    }
+
+    public static long etaVersionCode(Context ctx, String pkg) {
         try {
-            return ctx.getPackageManager().getPackageInfo(PurgeConfig.TARGET_PACKAGE, 0).getLongVersionCode();
+            return ctx.getPackageManager().getPackageInfo(pkg, 0).getLongVersionCode();
         } catch (Throwable t) {
             return 0L;
         }

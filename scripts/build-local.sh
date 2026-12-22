@@ -17,8 +17,8 @@ LIBS="$ROOT/libs"
 WORK="$ROOT/build-local"
 DIST="$ROOT/dist"
 
-VERSION_CODE="${VERSION_CODE:-28}"
-VERSION_NAME="${VERSION_NAME:-1.7.5}"
+VERSION_CODE="${VERSION_CODE:-36}"
+VERSION_NAME="${VERSION_NAME:-1.9.0}"
 NOLAUNCHER="${NOLAUNCHER:-0}"
 
 if [ "$NOLAUNCHER" = "1" ]; then SUFFIX="-nolauncher"; else SUFFIX=""; fi
@@ -45,7 +45,7 @@ PY
   --manifest "$WORK/AndroidManifest.xml" \
   -A "$ROOT/app/src/main/assets" \
   --java "$WORK/gen" \
-  --min-sdk-version 34 --target-sdk-version 35 \
+  --min-sdk-version 33 --target-sdk-version 35 \
   --version-code "$VERSION_CODE" --version-name "$VERSION_NAME" \
   --auto-add-overlay \
   "$WORK/res/compiled.zip"
@@ -59,7 +59,7 @@ javac -nowarn -encoding UTF-8 -source 17 -target 17 \
 echo "[3/6] d8"
 jar cf "$WORK/classes.jar" -C "$WORK/classes" .
 java -cp "$R8_JAR" com.android.tools.r8.D8 \
-  --release --min-api 34 --lib "$ANDROID_JAR" \
+  --release --min-api 33 --lib "$ANDROID_JAR" \
   --output "$WORK/dex" \
   "$WORK/classes.jar" \
   "$LIBS/libxposed-service-102.jar" \

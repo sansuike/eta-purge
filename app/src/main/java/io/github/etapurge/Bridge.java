@@ -60,16 +60,60 @@ public class Bridge {
         } catch (Throwable ignored) {
         }
 
+        JSONObject hooksSnapshot = new JSONObject();
         try {
-            JSONObject eta = new JSONObject();
-            PackageInfo etaInfo = null;
+            SharedPreferences st = ctx.getSharedPreferences(PurgeConfig.PREFS_STATUS, Context.MODE_PRIVATE);
+            String latest = null;
             try {
-                etaInfo = ctx.getPackageManager().getPackageInfo(PurgeConfig.TARGET_PACKAGE, 0);
+                Object raw = st.getAll().get("latest");
+                latest = raw instanceof String ? (String) raw : null;
             } catch (Throwable ignored) {
             }
+            if (latest != null && !latest.isEmpty()) {
+                try {
+                    hooksSnapshot = new JSONObject(latest);
+                } catch (Throwable ignored) {
+                }
+            }
+            JSONObject fileStatus = readStatusFile();
+            if (fileStatus != null && fileStatus.optLong("reportedAt", 0L) > hooksSnapshot.optLong("reportedAt", 0L)) {
+                hooksSnapshot = fileStatus;
+                storeStatus(fileStatus.toString());
+            }
+            out.put("hooks", hooksSnapshot);
+            out.put("hooksAt", st.getLong("latestAt", 0L));
+        } catch (Throwable ignored) {
+        }
+
+        try {
+            JSONObject eta = new JSONObject();
+            JSONArray installedTargets = new JSONArray();
+            String preferredPkg = hooksSnapshot.optString("targetPackage", "");
+            if (!PurgeConfig.isTargetPackage(preferredPkg)) preferredPkg = "";
+            PackageInfo etaInfo = null;
+            String activePkg = "";
+            for (String pkg : PurgeConfig.TARGET_PACKAGES) {
+                try {
+                    PackageInfo pi = ctx.getPackageManager().getPackageInfo(pkg, 0);
+                    JSONObject item = new JSONObject();
+                    item.put("packageName", pkg);
+                    item.put("displayName", PurgeConfig.targetDisplayName(pkg));
+                    item.put("versionName", pi.versionName == null ? "" : pi.versionName);
+                    item.put("versionCode", pi.getLongVersionCode());
+                    installedTargets.put(item);
+                    if (pkg.equals(preferredPkg) || etaInfo == null) {
+                        etaInfo = pi;
+                        activePkg = pkg;
+                    }
+                } catch (Throwable ignored) {
+                }
+            }
             eta.put("installed", etaInfo != null);
+            eta.put("packageName", activePkg);
+            eta.put("displayName", activePkg.isEmpty() ? "" : PurgeConfig.targetDisplayName(activePkg));
             eta.put("versionName", etaInfo == null ? "" : String.valueOf(etaInfo.versionName));
             eta.put("versionCode", etaInfo == null ? 0L : etaInfo.getLongVersionCode());
+            eta.put("installedTargets", installedTargets);
             out.put("eta", eta);
         } catch (Throwable ignored) {
         }
@@ -82,31 +126,6 @@ public class Bridge {
         try { out.put("upstream", UpstreamManager.status(ctx)); } catch (Throwable ignored) { }
         try { out.put("etaChange", UpdateManager.etaChange(ctx)); } catch (Throwable ignored) { }
         try { out.put("installResult", installResultJson()); } catch (Throwable ignored) { }
-
-        try {
-            SharedPreferences st = ctx.getSharedPreferences(PurgeConfig.PREFS_STATUS, Context.MODE_PRIVATE);
-            String latest = null;
-            try {
-                Object raw = st.getAll().get("latest");
-                latest = raw instanceof String ? (String) raw : null;
-            } catch (Throwable ignored) {
-            }
-            JSONObject hooks = new JSONObject();
-            if (latest != null && !latest.isEmpty()) {
-                try {
-                    hooks = new JSONObject(latest);
-                } catch (Throwable ignored) {
-                }
-            }
-            JSONObject fileStatus = readStatusFile();
-            if (fileStatus != null && fileStatus.optLong("reportedAt", 0L) > hooks.optLong("reportedAt", 0L)) {
-                hooks = fileStatus;
-                storeStatus(fileStatus.toString());
-            }
-            out.put("hooks", hooks);
-            out.put("hooksAt", st.getLong("latestAt", 0L));
-        } catch (Throwable ignored) {
-        }
 
         try { out.put("hookStatusFile", statusCandidates()); } catch (Throwable ignored) { }
         try { out.put("backups", BackupManager.list(ctx)); } catch (Throwable ignored) { }
@@ -292,13 +311,15 @@ public class Bridge {
             }
             try (java.util.zip.ZipOutputStream zos =
                          new java.util.zip.ZipOutputStream(new java.io.FileOutputStream(target))) {
-                addEntry(zos, "hook-status.json", readFileBytes("/sdcard/io.github.etapurge/hook-status.json"));
-                addEntry(zos, "hook.log", readFileBytes("/sdcard/io.github.etapurge/hook.log"));
-                addEntry(zos, "config.json", readFileBytes("/sdcard/io.github.etapurge/config.json"));
+                addEntry(zos, "hook-status.json", readNewestCandidateBytes("hook-status.json"));
+                addEntry(zos, "hook.log", readNewestCandidateBytes("hook.log"));
+                addEntry(zos, "config.json", readNewestCandidateBytes("config.json"));
+                addEntry(zos, "targets.json", readNewestCandidateBytes("targets.json"));
                 String summary = new org.json.JSONObject()
                         .put("moduleVersion", UpdateManager.currentVersion(ctx))
-                        .put("etaVersionName", UpdateManager.etaVersionName(ctx))
-                        .put("etaVersionCode", UpdateManager.etaVersionCode(ctx))
+                        .put("etaPackage", resolveActiveTargetPackage())
+                        .put("etaVersionName", UpdateManager.etaVersionName(ctx, resolveActiveTargetPackage()))
+                        .put("etaVersionCode", UpdateManager.etaVersionCode(ctx, resolveActiveTargetPackage()))
                         .put("etaChange", UpdateManager.etaChange(ctx))
                         .put("upstream", UpstreamManager.status(ctx))
                         .put("state", new org.json.JSONObject(state()))
@@ -444,35 +465,54 @@ public class Bridge {
         JSONObject o = new JSONObject();
         try {
             final long before = statusFileMtime();
-            final CountDownLatch latch = new CountDownLatch(1);
+            java.util.List<String> targetPkgs = UpdateManager.installedTargetPackages(ctx);
+            if (targetPkgs.isEmpty()) {
+                targetPkgs = java.util.Arrays.asList(PurgeConfig.TARGET_PACKAGES);
+            }
+            final CountDownLatch latch = new CountDownLatch(targetPkgs.size());
             final String[] data = new String[1];
-            BroadcastReceiver resultReceiver = new BroadcastReceiver() {
-                @Override
-                public void onReceive(Context context, Intent intent) {
-                    try {
-                        data[0] = getResultData();
-                    } catch (Throwable ignored) {
+            final long[] bestReportedAt = new long[] { -1L };
+            for (String pkg : targetPkgs) {
+                BroadcastReceiver resultReceiver = new BroadcastReceiver() {
+                    @Override
+                    public void onReceive(Context context, Intent intent) {
+                        try {
+                            String raw = getResultData();
+                            if (raw != null && !raw.isEmpty()) {
+                                long ts = new JSONObject(raw).optLong("reportedAt", 0L);
+                                synchronized (data) {
+                                    if (data[0] == null || ts >= bestReportedAt[0]) {
+                                        data[0] = raw;
+                                        bestReportedAt[0] = ts;
+                                    }
+                                }
+                            }
+                        } catch (Throwable ignored) {
+                        }
+                        latch.countDown();
                     }
+                };
+                Intent ordered = new Intent(PurgeConfig.ACTION_REQUEST_STATUS);
+                ordered.setPackage(pkg);
+                ordered.addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES);
+                try {
+                    ctx.sendOrderedBroadcast(ordered, null, resultReceiver,
+                            new Handler(Looper.getMainLooper()), Activity.RESULT_CANCELED, null, null);
+                } catch (Throwable ignored) {
                     latch.countDown();
                 }
-            };
-            Intent ordered = new Intent(PurgeConfig.ACTION_REQUEST_STATUS);
-            ordered.setPackage(PurgeConfig.TARGET_PACKAGE);
-            ordered.addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES);
-            try {
-                ctx.sendOrderedBroadcast(ordered, null, resultReceiver,
-                        new Handler(Looper.getMainLooper()), Activity.RESULT_CANCELED, null, null);
-            } catch (Throwable ignored) {
             }
             latch.await(900, TimeUnit.MILLISECONDS);
 
-            // 兼容非有序接收器：再发一条普通广播，让 Hook 进程写文件
-            try {
-                Intent plain = new Intent(PurgeConfig.ACTION_REQUEST_STATUS);
-                plain.setPackage(PurgeConfig.TARGET_PACKAGE);
-                plain.addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES);
-                ctx.sendBroadcast(plain);
-            } catch (Throwable ignored) {
+            // 兼容非有序接收器：向所有已安装目标包发送普通广播，让 Hook 进程写文件
+            for (String pkg : targetPkgs) {
+                try {
+                    Intent plain = new Intent(PurgeConfig.ACTION_REQUEST_STATUS);
+                    plain.setPackage(pkg);
+                    plain.addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES);
+                    ctx.sendBroadcast(plain);
+                } catch (Throwable ignored) {
+                }
             }
 
             JSONObject got = null;
@@ -606,24 +646,62 @@ public class Bridge {
                 .edit().putString("latest", json).putLong("latestAt", System.currentTimeMillis()).apply();
     }
 
+    private java.util.List<File> candidateFiles(String fileName) {
+        java.util.List<File> list = new java.util.ArrayList<>();
+        for (String pkg : PurgeConfig.TARGET_PACKAGES) {
+            list.add(new File(PurgeConfig.targetFilesDir(pkg), fileName));
+            list.add(new File(PurgeConfig.targetFilesDirAlt(pkg), fileName));
+        }
+        list.add(new File("/sdcard/Android/data/io.github.etapurge/files", fileName));
+        list.add(new File("/storage/emulated/0/Android/data/io.github.etapurge/files", fileName));
+        list.add(new File("/sdcard/io.github.etapurge", fileName));
+        File ext = ctx.getExternalFilesDir(null);
+        if (ext != null) list.add(new File(ext, fileName));
+        if ("hook-status.json".equals(fileName)) {
+            list.add(new File("/sdcard/Download/DSH-Go/etapurge-hook-status.json"));
+        } else if ("hook.log".equals(fileName)) {
+            list.add(new File("/sdcard/Download/DSH-Go/etapurge-hook.log"));
+        } else if ("config.json".equals(fileName)) {
+            list.add(new File("/sdcard/Download/DSH-Go/etapurge-config.json"));
+        }
+        return list;
+    }
+
+    private byte[] readNewestCandidateBytes(String fileName) {
+        File best = null;
+        for (File f : candidateFiles(fileName)) {
+            try {
+                if (!f.exists() || !f.canRead()) continue;
+                if (best == null || f.lastModified() > best.lastModified()) best = f;
+            } catch (Throwable ignored) {
+            }
+        }
+        return best == null ? null : readFileBytes(best.getAbsolutePath());
+    }
+
+    private String resolveActiveTargetPackage() {
+        JSONObject cached = cachedStatus();
+        if (cached != null) {
+            String pkg = cached.optString("targetPackage", "");
+            if (PurgeConfig.isTargetPackage(pkg)) {
+                try {
+                    ctx.getPackageManager().getPackageInfo(pkg, 0);
+                    return pkg;
+                } catch (Throwable ignored) {
+                }
+            }
+        }
+        return UpdateManager.resolveInstalledPackage(ctx);
+    }
+
     /**
      * 状态文件候选路径（目标应用外部目录 → 本模块外部目录 → 旧目录）。
      *
-     * <p>注入进程运行在 Eta 的 uid 下，无法写入本模块（io.github.etapurge）的外部目录，
-     * 因此实际落盘位置是 Eta 自己的 getExternalFilesDir()。这里必须把该路径排在前面，
-     * 否则状态页永远读不到最新状态。</p>
+     * <p>注入进程运行在目标应用的 uid 下，无法写入本模块（io.github.etapurge）的外部目录，
+     * 因此实际落盘位置是目标应用自己的 getExternalFilesDir()。涵盖 Eta Flat 共存版、主线版与开发版。</p>
      */
     private java.util.List<File> statusFiles() {
-        java.util.List<File> list = new java.util.ArrayList<>();
-        list.add(new File("/sdcard/Android/data/io.github.mangi.eta/files/hook-status.json"));
-        list.add(new File("/storage/emulated/0/Android/data/io.github.mangi.eta/files/hook-status.json"));
-        list.add(new File("/sdcard/Android/data/io.github.etapurge/files/hook-status.json"));
-        list.add(new File("/storage/emulated/0/Android/data/io.github.etapurge/files/hook-status.json"));
-        list.add(new File("/sdcard/io.github.etapurge/hook-status.json"));
-        File ext = ctx.getExternalFilesDir(null);
-        if (ext != null) list.add(new File(ext, "hook-status.json"));
-        list.add(new File("/sdcard/Download/DSH-Go/etapurge-hook-status.json"));
-        return list;
+        return candidateFiles("hook-status.json");
     }
 
     private String statusCandidates() {
@@ -653,11 +731,12 @@ public class Bridge {
     @JavascriptInterface
     public String openEta() {
         try {
-            Intent i = ctx.getPackageManager().getLaunchIntentForPackage(PurgeConfig.TARGET_PACKAGE);
+            String pkg = resolveActiveTargetPackage();
+            Intent i = ctx.getPackageManager().getLaunchIntentForPackage(pkg);
             if (i == null) {
                 JSONObject o = new JSONObject();
                 o.put("ok", false);
-                o.put("error", "未安装 Eta");
+                o.put("error", "未安装 Eta / Eta Flat");
                 return o.toString();
             }
             i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
@@ -672,8 +751,10 @@ public class Bridge {
     public String etaAppInfo() {
         JSONObject o = new JSONObject();
         try {
-            ApplicationInfo info = ctx.getPackageManager().getApplicationInfo(PurgeConfig.TARGET_PACKAGE, 0);
+            String pkg = resolveActiveTargetPackage();
+            ApplicationInfo info = ctx.getPackageManager().getApplicationInfo(pkg, 0);
             o.put("ok", true);
+            o.put("packageName", pkg);
             o.put("dataDir", info.dataDir == null ? "" : info.dataDir);
         } catch (Throwable t) {
             try {

@@ -50,9 +50,12 @@ public final class HookInstaller {
         ctx.apkPath = targetInfo.sourceDir;
         ctx.cacheDir = cacheDir;
         ctx.versionCode = 0L;
+        String pkg = targetInfo.packageName != null ? targetInfo.packageName : HookRuntime.targetPackage();
         try {
-            ctx.versionCode = host.getPackageManager()
-                    .getPackageInfo(PurgeConfig.TARGET_PACKAGE, 0).getLongVersionCode();
+            if (host != null) {
+                ctx.versionCode = host.getPackageManager()
+                        .getPackageInfo(pkg, 0).getLongVersionCode();
+            }
         } catch (Throwable ignored) {
         }
 
@@ -66,6 +69,7 @@ public final class HookInstaller {
 
         Method envelope = TargetResolver.resolveSubagentEnvelope(ctx);
         Method guard = TargetResolver.resolveSubagentGuard(ctx);
+        boolean flatSubagent = TargetResolver.hasFlatSubagentArchitecture(ctx);
         XposedInterface.HookHandle guardHandle = null;
         if (guard != null) {
             try {
@@ -79,11 +83,17 @@ public final class HookInstaller {
         } else {
             HookRuntime.recordHook("subagent.guard", "subagent", "子代理嵌套守卫",
                     HookRuntime.STATE_UNSUPPORTED,
-                    "release 包中守卫已内联，无法单独 Hook；深度提升不可用");
+                    flatSubagent
+                            ? "Eta Flat 已重构为单层并发 SubagentProfile，无独立嵌套守卫"
+                            : "release 包中守卫已内联，无法单独 Hook；深度提升不可用");
         }
         if (envelope != null) {
             tryAdd(handles, () -> SubagentHook.installEnvelope(module, envelope), "subagent.envelope",
                     "subagent", "子代理上下文信封");
+        } else if (flatSubagent) {
+            HookRuntime.recordHook("subagent.envelope", "subagent", "子代理上下文信封",
+                    HookRuntime.STATE_UNSUPPORTED,
+                    "Eta Flat 已重构为单层并发 SubagentProfile，无嵌套信封");
         } else {
             recordMissing("subagent.envelope", "subagent", "子代理上下文信封");
         }

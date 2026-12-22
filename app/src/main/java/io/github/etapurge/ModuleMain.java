@@ -17,8 +17,9 @@ import io.github.libxposed.api.XposedModuleInterface.PackageReadyParam;
 /**
  * Eta Purge 模块入口（libxposed API 102）。
  *
- * <p>作用域：io.github.mangi.eta。仅在 Eta 主进程安装 Prompt / 重试 / 压缩 / 权限 /
- * 子代理相关 Hook；:voice、:recognition 等辅助进程只读取配置，不安装 Hook。</p>
+ * <p>作用域：io.github.mangi.eta / io.github.mangi.eta.coexist / io.github.mangi.eta.dev。
+ * 仅在目标主进程安装 Prompt / 重试 / 压缩 / 权限 / 子代理相关 Hook；
+ * :voice、:recognition、:crash 等辅助进程只读取配置，不安装 Hook。</p>
  */
 public class ModuleMain extends XposedModule {
     private static final String TAG = "EtaPurge";
@@ -60,9 +61,11 @@ public class ModuleMain extends XposedModule {
 
     @Override
     public void onPackageReady(PackageReadyParam param) {
-        if (!PurgeConfig.TARGET_PACKAGE.equals(param.getPackageName())) return;
+        String pkg = param.getPackageName();
+        if (!PurgeConfig.isTargetPackage(pkg)) return;
+        HookRuntime.setTargetPackage(pkg);
         String process = HookRuntime.processName();
-        if (!PurgeConfig.TARGET_PACKAGE.equals(process)) {
+        if (!pkg.equals(process)) {
             log(Log.INFO, TAG, "skip hooks in secondary process " + process);
             return;
         }

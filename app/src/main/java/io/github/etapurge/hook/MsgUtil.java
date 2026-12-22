@@ -404,10 +404,16 @@ public final class MsgUtil {
                     }
                 }
                 if (parts == null || parts.isEmpty() || origin == null) continue;
-                Object textPart = parts.get(0);
+                Object textPart = null;
+                for (Object part : parts) {
+                    if (part != null && Reflect.countFieldsOfType(part.getClass(), String.class) == 1
+                            && Reflect.countNonStringFields(part) == 0) {
+                        textPart = part;
+                        break;
+                    }
+                }
                 if (textPart == null) continue;
                 Class<?> partClass = textPart.getClass();
-                if (Reflect.countFieldsOfType(partClass, String.class) != 1) continue;
                 Constructor<?> partCtor = Reflect.constructorWithParams(partClass, String.class);
                 if (partCtor == null) continue;
                 Object newPart = Reflect.construct(partCtor, text);

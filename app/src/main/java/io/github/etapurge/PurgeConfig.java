@@ -21,8 +21,42 @@ public final class PurgeConfig {
 
     public static final String GROUP = "eta_purge";
 
-    /** 目标应用（Eta）。 */
+    /** 目标应用主线包名（Eta / Eta Flat release 覆盖版）。 */
     public static final String TARGET_PACKAGE = "io.github.mangi.eta";
+    /** Eta Flat 独立共存版包名。 */
+    public static final String TARGET_PACKAGE_COEXIST = "io.github.mangi.eta.coexist";
+    /** Eta / Eta Flat Debug 开发版包名。 */
+    public static final String TARGET_PACKAGE_DEV = "io.github.mangi.eta.dev";
+    /** 支持的全部目标包名（优先识别 Eta Flat 共存版，其次主线版，再次开发版）。 */
+    public static final String[] TARGET_PACKAGES = new String[] {
+            TARGET_PACKAGE_COEXIST,
+            TARGET_PACKAGE,
+            TARGET_PACKAGE_DEV,
+    };
+
+    public static boolean isTargetPackage(String packageName) {
+        if (packageName == null) return false;
+        for (String pkg : TARGET_PACKAGES) {
+            if (pkg.equals(packageName)) return true;
+        }
+        return false;
+    }
+
+    public static String targetFilesDir(String packageName) {
+        String pkg = isTargetPackage(packageName) ? packageName : TARGET_PACKAGE;
+        return "/sdcard/Android/data/" + pkg + "/files";
+    }
+
+    public static String targetFilesDirAlt(String packageName) {
+        String pkg = isTargetPackage(packageName) ? packageName : TARGET_PACKAGE;
+        return "/storage/emulated/0/Android/data/" + pkg + "/files";
+    }
+
+    public static String targetDisplayName(String packageName) {
+        if (TARGET_PACKAGE_COEXIST.equals(packageName)) return "Eta Flat 共存版";
+        if (TARGET_PACKAGE_DEV.equals(packageName)) return "Eta Flat 开发版";
+        return "Eta / Eta Flat";
+    }
 
     public static final String ACTION_STATUS = "io.github.etapurge.action.STATUS";
     public static final String ACTION_REQUEST_STATUS = "io.github.etapurge.action.REQUEST_STATUS";
@@ -35,8 +69,8 @@ public final class PurgeConfig {
     public static final String PREFS_UPDATE = "eta_purge_update";
     public static final String PREFS_STATUS = "eta_purge_status";
 
-    public static final String MODULE_VERSION_NAME = "1.8.0";
-    public static final int MODULE_VERSION_CODE = 35;
+    public static final String MODULE_VERSION_NAME = "1.9.0";
+    public static final int MODULE_VERSION_CODE = 36;
     public static final String DEFAULT_UPDATE_REPO = "dfkcj/eta-purge";
     /** 更新仓库固定为此仓库，WebUI 只读，防止被改成其他仓库。 */
     public static final String FIXED_UPDATE_REPO = DEFAULT_UPDATE_REPO;

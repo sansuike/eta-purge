@@ -102,7 +102,7 @@ a{color:var(--accent);text-decoration:none}
     <div class="logo">EP</div>
     <div>
       <h1>Eta Purge</h1>
-      <div class="sub">Eta 提示词与运行策略集成 · 内置 WebUI</div>
+      <div class="sub">Eta / Eta Flat 提示词与运行策略集成 · 内置 WebUI</div>
     </div>
     <div class="ver" id="verBadge">v-</div>
   </div>
@@ -122,7 +122,7 @@ a{color:var(--accent);text-decoration:none}
       <h2>总览</h2>
       <div class="grid">
         <div class="tile"><div class="k">LSPosed 连接</div><div class="v small" id="tLsp">-</div></div>
-        <div class="tile"><div class="k">目标 Eta</div><div class="v small" id="tEta">-</div></div>
+        <div class="tile"><div class="k">目标 Eta / Flat</div><div class="v small" id="tEta">-</div></div>
         <div class="tile"><div class="k">注入进程报告</div><div class="v small" id="tHooks">-</div></div>
         <div class="tile"><div class="k">清洗补丁</div><div class="v small" id="tPatches">-</div></div>
         <div class="tile"><div class="k">更新</div><div class="v small" id="tUpdate">-</div></div>
@@ -247,7 +247,7 @@ a{color:var(--accent);text-decoration:none}
       </div>
       <div class="row">
         <div><div class="label">子代理深度提升</div>
-          <div class="desc">需守卫可 Hook；Eta 4.0.2 release 中守卫被内联，此项显示不可用。</div></div>
+          <div class="desc">需旧版守卫可 Hook；Eta Flat 已重构为单层并发 SubagentProfile，此项显示不可用。</div></div>
         <label class="switch"><input type="checkbox" data-key="subagent_depth_enabled"><span class="slider"></span></label>
       </div>
       <div class="row">
@@ -272,7 +272,7 @@ a{color:var(--accent);text-decoration:none}
   <section id="tab-patches">
     <div class="card">
       <h2>注入 / 清洗补丁（56 项）</h2>
-      <div class="hint">按 Eta 4.0.2 提示词文本适配的 56 项清洗/注入规则，每项可单独开关。启用项对<b>每一次请求</b>都重新生效（不是一次性适配），命中次数按 Eta 进程累计，重启 Eta 会归零。</div>
+      <div class="hint">适配 Eta 4.0.x 与 Eta Flat 4.7.x 提示词文本的 56 项清洗/注入规则，每项可单独开关。启用项对<b>每一次请求</b>都重新生效（不是一次性适配），命中次数按目标进程累计，重启目标应用会归零。</div>
       <div class="hint" id="patchScan" style="margin-bottom:8px"></div>
       <div class="hint small" style="margin-bottom:8px">
         徽标含义：<b>命中 N</b> 本次内容里匹配并被替换；<b>已覆盖</b> 目标文本已被互补补丁（如 #1 整行替换）先处理掉；
@@ -717,8 +717,16 @@ function render(){
   $("tLsp").className = "v small " + (lsp.bound ? "ok" : (S.hooks && S.hooks.reportedAt ? "ok" : "warn"));
   $("tChannel").textContent = lsp.bound ? "LSPosed 服务" : "共享配置文件";
   $("tChannel").className = "v small " + (S.hooks && S.hooks.reportedAt ? "ok" : "muted");
-  $("tEta").textContent = eta.installed ? ("v" + (eta.versionName || eta.versionCode)) : "未安装";
-  $("tEta").className = "v small " + (eta.installed ? "ok" : "bad");
+  const installedTargets = Array.isArray(eta.installedTargets) ? eta.installedTargets : [];
+  if(eta.installed){
+    const label = (eta.displayName ? (eta.displayName + " ") : "") + "v" + (eta.versionName || eta.versionCode);
+    const extra = installedTargets.length > 1 ? (" · 共 " + installedTargets.length + " 个变体") : "";
+    $("tEta").textContent = label + extra;
+    $("tEta").className = "v small ok";
+  } else {
+    $("tEta").textContent = "未安装";
+    $("tEta").className = "v small bad";
+  }
 
   const missingTargets = targets.filter(t=>t.state==="missing").length;
   const installed = hooks.filter(h=>h.state==="installed").length;
@@ -752,9 +760,9 @@ function render(){
       `<div class="small muted" style="margin-top:6px">诊断文件：${esc(S.hookStatusFile || "")}</div>`;
   } else {
     $("processLine").innerHTML =
-      `已连接 LSPosed，但尚未收到 Eta 进程上报：请确认作用域已勾选 <span class="mono">io.github.mangi.eta</span>，` +
-      `彻底停止后重开 Eta，再点「向 Eta 请求状态」。` +
-      `<div class="small muted" style="margin-top:6px">也可查看诊断文件 ${esc(S.hookStatusFile || "")} 与同目录 etapurge-hook.log</div>`;
+      `已连接 LSPosed，但尚未收到目标进程上报：请确认作用域已勾选 <span class="mono">io.github.mangi.eta</span> 或 <span class="mono">io.github.mangi.eta.coexist</span>，` +
+      `彻底停止后重开 Eta / Eta Flat，再点「向 Eta 请求状态」。` +
+      `<div class="small muted" style="margin-top:6px">也可查看诊断文件 ${esc(S.hookStatusFile || "")} 与同目录 hook.log</div>`;
   }
 
   const rt = (lsp.runningTargets || []).map(t => `${t.process}(${t.pid})`).join(" · ");

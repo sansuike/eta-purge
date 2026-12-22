@@ -12,15 +12,15 @@ import zipfile
 import logging
 
 ANCHORS = {
-    "prompt.messages": ["<identity>", "<principles>"],
-    "retry.complete": ["已重试", "已保留此前完成的工具结果"],
-    "compaction.compact": ["CONTEXT_CHECKPOINT_FAILED"],
-    "permission.permissions": [
+    "prompt.messages": [["<identity>", "<principles>"], ["memory_get", "skills_read"]],
+    "retry.complete": [["已重试", "已保留此前完成的工具结果"]],
+    "compaction.compact": [["CONTEXT_CHECKPOINT_FAILED", "CONTEXT_SUMMARY_FAILED"], ["CONTEXT_CHECKPOINT_FAILED"]],
+    "permission.permissions": [[
         "agent_terminal_tools",
         "agent_browser_tools",
         "agent_subagent_enabled",
-    ],
-    "subagent.envelope": ["delegation_depth: 1/1"],
+    ]],
+    "subagent.envelope": [["delegation_depth: 1/1"]],
 }
 
 KNOWN_402 = {
@@ -55,6 +55,8 @@ def main():
     z = zipfile.ZipFile(apk)
     dex_names = [n for n in z.namelist() if n.endswith(".dex")]
     found = {k: set() for k in ANCHORS}
+    flat_subagent = False
+    all_needles = sorted({n for groups in ANCHORS.values() for g in groups for n in g} | {"SUBAGENT_TOOL_FORBIDDEN"})
     for dn in dex_names:
         d = DEX(z.read(dn))
         for c in d.get_classes():
@@ -70,30 +72,32 @@ def main():
                 for ins in insns:
                     if ins.get_name() in ("const-string", "const-string/jumbo"):
                         out = ins.get_output()
-                        for needle in sum(ANCHORS.values(), []):
+                        for needle in all_needles:
                             if needle in out:
                                 strings.add(needle)
-                for key, needles in ANCHORS.items():
-                    if all(n in strings for n in needles):
+                if "SUBAGENT_TOOL_FORBIDDEN" in strings:
+                    flat_subagent = True
+                for key, groups in ANCHORS.items():
+                    if any(all(n in strings for n in g) for g in groups):
                         found[key].add(dex_descriptor(m))
 
     ok = True
-    for key, needles in ANCHORS.items():
+    for key, groups in ANCHORS.items():
         hits = sorted(found[key])
         if key == "permission.permissions":
-            # R8 会把部分字符串合并进通用辅助方法，按签名过滤（与模块内 validator 等价）
             hits = [h for h in hits if "(Landroid/content/SharedPreferences;)" in h]
-        known = KNOWN_402.get(key)
+        elif key == "compaction.compact":
+            hits = [h for h in hits if h.endswith(")V")]
+        if key == "subagent.envelope" and not hits and flat_subagent:
+            print(f"[SKIP/FLAT] {key}: 检测到 Eta Flat 单层 SubagentProfile，无需旧版信封")
+            continue
         state = "OK" if len(hits) == 1 else "CHECK"
         if len(hits) != 1:
             ok = False
-        print(f"[{state}] {key}: anchors={needles}")
+        print(f"[{state}] {key}: anchors={groups}")
         for h in hits:
-            mark = " (known v4.0.2)" if h == known else ""
+            mark = " (known v4.0.2)" if h == KNOWN_402.get(key) else ""
             print(f"    {h}{mark}")
-        if known and known not in hits:
-            print(f"    !! known descriptor missing: {known}")
-            ok = False
     return 0 if ok else 1
 
 

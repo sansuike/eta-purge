@@ -77,6 +77,7 @@ public final class TargetResolver {
                         { "<identity>", "<principles>" },
                         { "<principles>", "<tool_routing>" },
                         { "</gui>", "</style>" },
+                        { "memory_get", "skills_read" },
                         { "手机状态、个人记录或实时信息" },
                 });
     }
@@ -104,15 +105,13 @@ public final class TargetResolver {
                     @Override
                     public boolean ok(Method m) {
                         if (m.getReturnType() != void.class) return false;
-                        Class<?>[] p = m.getParameterTypes();
-                        if (p.length == 2 && p[1] == int.class) return true;      // R8 默认参数桥接
-                        if (p.length == 3 && p[0] == boolean.class
-                                && p[1] == boolean.class && p[2] == boolean.class) return true; // 未混淆
-                        return false;
+                        if (Modifier.isAbstract(m.getModifiers())) return false;
+                        return m.getParameterCount() <= 6;
                     }
                 },
                 "io.github.mangi.eta.agent.model.AgentContextSession", "compact", 3,
                 new String[][] {
+                        { "CONTEXT_CHECKPOINT_FAILED", "CONTEXT_SUMMARY_FAILED" },
                         { "CONTEXT_CHECKPOINT_FAILED" },
                         { "CONTEXT_SUMMARY_FAILED" },
                         { "CONTEXT_NOT_COMPACTABLE" },
@@ -138,7 +137,7 @@ public final class TargetResolver {
     }
 
     public static Method resolveSubagentEnvelope(Context ctx) {
-        return resolve(ctx, "subagent.envelope", "subagent", "子代理上下文信封",
+        Method m = resolve(ctx, "subagent.envelope", "subagent", "子代理上下文信封",
                 new Validator() {
                     @Override
                     public boolean ok(Method m) {
@@ -152,7 +151,21 @@ public final class TargetResolver {
                         { "delegation_depth: 1/1" },
                         { "delegation_depth:" },
                         { "subagent_context>" },
-                });
+                },
+                false);
+        if (m == null) {
+            if (hasFlatSubagentArchitecture(ctx)) {
+                HookRuntime.recordResolution("subagent.envelope", "subagent", "子代理上下文信封",
+                        HookRuntime.STATE_UNSUPPORTED,
+                        "Eta Flat 已重构为单层并发 SubagentProfile，无嵌套信封",
+                        null, "flat-arch");
+            } else {
+                HookRuntime.recordResolution("subagent.envelope", "subagent", "子代理上下文信封",
+                        HookRuntime.STATE_MISSING,
+                        "未找到唯一目标（Eta 版本或结构可能已变化）", null, null);
+            }
+        }
+        return m;
     }
 
     public static Method resolveSubagentGuard(Context ctx) {
@@ -167,13 +180,50 @@ public final class TargetResolver {
                     }
                 },
                 "io.github.mangi.eta.agent.subagent.SubagentToolGuard", "evaluate", 3,
-                new String[][] { null });
+                new String[][] { null },
+                false);
         if (m == null) {
+            String reason = hasFlatSubagentArchitecture(ctx)
+                    ? "Eta Flat 已重构为单层并发 SubagentProfile，无独立嵌套守卫"
+                    : "Eta release 中守卫被内联，仅 Debug 可 Hook";
             HookRuntime.recordResolution("subagent.guard", "subagent", "子代理嵌套守卫",
-                    HookRuntime.STATE_UNSUPPORTED, "Eta release 中守卫被内联，仅 Debug 可 Hook",
-                    null, "none");
+                    HookRuntime.STATE_UNSUPPORTED, reason, null, "none");
         }
         return m;
+    }
+
+    private static volatile Boolean flatSubagentArch;
+
+    /** 探测目标 APK 是否采用 Eta Flat 的单层并发 SubagentProfile/SubagentExecutor 架构。 */
+    public static boolean hasFlatSubagentArchitecture(Context ctx) {
+        Boolean cached = flatSubagentArch;
+        if (cached != null) return cached;
+        if (ctx == null) return false;
+        boolean found = false;
+        try {
+            Class.forName("io.github.mangi.eta.agent.subagent.SubagentProfile", false, ctx.classLoader);
+            found = true;
+        } catch (Throwable ignored) {
+        }
+        if (!found) {
+            try {
+                DexKitBridge b = getBridge(ctx);
+                if (b != null) {
+                    FindMethod find = new FindMethod();
+                    MethodMatcher matcher = new MethodMatcher();
+                    matcher.usingStrings(
+                            Arrays.asList("SUBAGENT_TOOL_FORBIDDEN"),
+                            StringMatchType.Contains,
+                            false);
+                    find.matcher(matcher);
+                    List<MethodData> hits = b.findMethod(find);
+                    if (hits != null && !hits.isEmpty()) found = true;
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        flatSubagentArch = found;
+        return found;
     }
 
     public static Method resolveSystemMessageConstructor(Class<?> systemClass) {
@@ -187,11 +237,17 @@ public final class TargetResolver {
     private static Method resolve(Context ctx, String id, String group, String desc,
                                   Validator validator, String debugClass, String debugMethod, int debugParams,
                                   String[][] anchorSets) {
+        return resolve(ctx, id, group, desc, validator, debugClass, debugMethod, debugParams, anchorSets, true);
+    }
+
+    private static Method resolve(Context ctx, String id, String group, String desc,
+                                  Validator validator, String debugClass, String debugMethod, int debugParams,
+                                  String[][] anchorSets, boolean recordMissingOnFail) {
         if (ctx == null) return null;
         Method m = null;
         String source = null;
 
-        // 0) 外部覆盖 targets.json（Eta 升级后由 reanchor.py 生成，优先级最高）
+        // 0) 外部覆盖 targets.json（目标应用升级后由 reanchor.py 生成，优先级最高）
         String override = TargetOverrides.get(id);
         if (override != null) {
             try {
@@ -207,7 +263,7 @@ public final class TargetResolver {
             }
         }
 
-        // 1) 缓存
+        // 1) 缓存（按 APK 指纹与 versionCode 隔离，避免升级后命错旧映射）
         String cached = m == null ? readCache(ctx, id) : null;
         if (cached != null) {
             try {
@@ -222,9 +278,9 @@ public final class TargetResolver {
             }
         }
 
-        // 2) 已知版本映射（不依赖 versionCode：应用 Android 可能把版本号读成 0；
-        //    依赖形态校验防止命错方法）
-        if (m == null && KNOWN_402.containsKey(id)) {
+        // 2) 已知版本映射：仅当明确命中 Eta 4.0.2 versionCode 时使用，
+        //    避免在 Eta Flat 等新版 APK 上误命中同名混淆方法。
+        if (m == null && ctx.versionCode == KNOWN_VERSION_CODE && KNOWN_402.containsKey(id)) {
             String d = KNOWN_402.get(id);
             try {
                 Method cand = Reflect.methodFromDescriptor(d, ctx.classLoader);
@@ -269,8 +325,10 @@ public final class TargetResolver {
         }
 
         if (m == null) {
-            HookRuntime.recordResolution(id, group, desc, HookRuntime.STATE_MISSING,
-                    "未找到唯一目标（Eta 版本或结构可能已变化）", null, null);
+            if (recordMissingOnFail) {
+                HookRuntime.recordResolution(id, group, desc, HookRuntime.STATE_MISSING,
+                        "未找到唯一目标（Eta 版本或结构可能已变化）", null, null);
+            }
             return null;
         }
         String key = Reflect.methodKey(m);
@@ -398,7 +456,18 @@ public final class TargetResolver {
 
     private static File cacheFile(Context ctx) {
         if (!ctx.cacheDir.exists()) ctx.cacheDir.mkdirs();
-        return new File(ctx.cacheDir, "resolved-" + ctx.versionCode + ".properties");
+        long apkLen = 0L;
+        long apkMtime = 0L;
+        if (ctx.apkPath != null) {
+            try {
+                File apk = new File(ctx.apkPath);
+                apkLen = apk.length();
+                apkMtime = apk.lastModified();
+            } catch (Throwable ignored) {
+            }
+        }
+        return new File(ctx.cacheDir,
+                "resolved-" + ctx.versionCode + "-" + apkLen + "-" + apkMtime + ".properties");
     }
 
     private static String readCache(Context ctx, String key) {

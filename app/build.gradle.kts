@@ -8,10 +8,10 @@ android {
 
     defaultConfig {
         applicationId = "io.github.etapurge"
-        minSdk = 34
+        minSdk = 33
         targetSdk = 35
-        versionCode = 35
-        versionName = "1.8.0"
+        versionCode = 36
+        versionName = "1.9.0"
     }
 
     val releaseStoreFile = System.getenv("ETAPURGE_KEYSTORE")
