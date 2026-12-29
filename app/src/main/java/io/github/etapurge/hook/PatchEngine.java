@@ -15,17 +15,18 @@ import java.util.regex.Pattern;
 import io.github.etapurge.PatchTable;
 import io.github.etapurge.PurgeConfig;
 
-/** 56 项注入/清洗补丁的执行引擎（注入进程侧）。 */
+/** 注入/清洗补丁的执行引擎（注入进程侧）。 */
 public final class PatchEngine {
     private PatchEngine() {}
 
-    public static final int COUNT = 56;
+    public static final int COUNT = 57;
+    private static final int MAX_ID = 128;
 
-    private static volatile boolean[] enabled = new boolean[COUNT + 1];
+    private static volatile boolean[] enabled = new boolean[MAX_ID + 1];
     private static volatile String lastOff;
-    private static final int[] hits = new int[COUNT + 1];
+    private static final int[] hits = new int[MAX_ID + 1];
     /** 0=未运行 1=命中 2=互补覆盖 3=本段未出现 4=关闭 */
-    private static final int[] lastStatus = new int[COUNT + 1];
+    private static final int[] lastStatus = new int[MAX_ID + 1];
     private static volatile int scannedMessages;
     private static volatile long scannedChars;
     private static final AtomicLong LAST_BC = new AtomicLong(0L);
@@ -40,7 +41,7 @@ public final class PatchEngine {
         if (off == null) off = "";
         if (lastOff != null && lastOff.equals(off)) return;
         lastOff = off;
-        boolean[] en = new boolean[COUNT + 1];
+        boolean[] en = new boolean[MAX_ID + 1];
         Arrays.fill(en, true);
         en[0] = false;
         for (String part : off.split(",")) {
@@ -48,7 +49,7 @@ public final class PatchEngine {
             if (s.isEmpty()) continue;
             try {
                 int id = Integer.parseInt(s);
-                if (id >= 1 && id <= COUNT) en[id] = false;
+                if (id >= 1 && id <= MAX_ID) en[id] = false;
             } catch (Throwable ignored) {
             }
         }
@@ -64,7 +65,7 @@ public final class PatchEngine {
         boolean[] en = flags();
         int n = 0;
         for (PatchTable.Item it : PatchTable.items()) {
-            if ("clean".equals(it.type) && en[it.id]) n++;
+            if ("clean".equals(it.type) && it.id >= 1 && it.id <= MAX_ID && en[it.id]) n++;
         }
         return n;
     }
@@ -78,14 +79,14 @@ public final class PatchEngine {
         String out = content;
         boolean anyNew = false;
         scannedChars += content.length();
-        boolean[] matched = new boolean[COUNT + 1];
+        boolean[] matched = new boolean[MAX_ID + 1];
         synchronized (lastStatus) {
             for (PatchTable.Item it : items) {
-                if (it.id >= 1 && it.id <= COUNT) lastStatus[it.id] = en[it.id] ? 0 : 4;
+                if (it.id >= 1 && it.id <= MAX_ID) lastStatus[it.id] = en[it.id] ? 0 : 4;
             }
         }
         for (PatchTable.Item it : items) {
-            if (!"clean".equals(it.type) || it.id < 1 || it.id > COUNT) continue;
+            if (!"clean".equals(it.type) || it.id < 1 || it.id > MAX_ID) continue;
             if (!en[it.id]) continue;
             Pattern p = it.compiledPattern();
             if (p == null) continue;
@@ -111,10 +112,10 @@ public final class PatchEngine {
         // 未命中项归类：被互补补丁先消费 / 本段确实不出现 / 关闭
         synchronized (lastStatus) {
             for (PatchTable.Item it : items) {
-                if (it.id < 1 || it.id > COUNT) continue;
+                if (it.id < 1 || it.id > MAX_ID) continue;
                 if (!en[it.id]) { lastStatus[it.id] = 4; continue; }
                 if (matched[it.id]) continue;
-                if (it.coveredBy >= 1 && it.coveredBy <= COUNT && matched[it.coveredBy]) {
+                if (it.coveredBy >= 1 && it.coveredBy <= MAX_ID && matched[it.coveredBy]) {
                     lastStatus[it.id] = 2;
                 } else {
                     lastStatus[it.id] = 3;
@@ -131,7 +132,7 @@ public final class PatchEngine {
         boolean[] en = flags();
         StringBuilder sb = new StringBuilder();
         for (PatchTable.Item it : PatchTable.items()) {
-            if (!"inject".equals(it.type) || it.id < 1 || it.id > COUNT) continue;
+            if (!"inject".equals(it.type) || it.id < 1 || it.id > MAX_ID) continue;
             if (!en[it.id]) continue;
             if (it.directive == null || it.directive.trim().isEmpty()) continue;
             if (sb.length() > 0) sb.append("\n\n");
@@ -141,7 +142,7 @@ public final class PatchEngine {
     }
 
     public static void recordDirectiveHit(int id) {
-        if (id < 1 || id > COUNT) return;
+        if (id < 1 || id > MAX_ID) return;
         synchronized (hits) {
             if (hits[id] == 0) maybeBroadcast();
             hits[id]++;
@@ -156,9 +157,9 @@ public final class PatchEngine {
                 try {
                     JSONObject o = new JSONObject();
                     o.put("id", it.id);
-                    o.put("hits", it.id <= COUNT ? hits[it.id] : 0);
-                    o.put("enabled", it.id <= COUNT && en[it.id]);
-                    o.put("status", it.id <= COUNT ? lastStatus[it.id] : 0);
+                    o.put("hits", it.id >= 1 && it.id <= MAX_ID ? hits[it.id] : 0);
+                    o.put("enabled", it.id >= 1 && it.id <= MAX_ID && en[it.id]);
+                    o.put("status", it.id >= 1 && it.id <= MAX_ID ? lastStatus[it.id] : 0);
                     o.put("coveredBy", it.coveredBy);
                     arr.put(o);
                 } catch (Throwable ignored) {
@@ -181,7 +182,7 @@ public final class PatchEngine {
     public static int totalHits() {
         int total = 0;
         synchronized (hits) {
-            for (int i = 1; i <= COUNT; i++) total += hits[i];
+            for (int i = 1; i <= MAX_ID; i++) total += hits[i];
         }
         return total;
     }

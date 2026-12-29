@@ -2,7 +2,7 @@
 
 > **来源说明**
 >
-> - **目标应用**：[Eta](https://github.com/Mangi-11/Eta)（`io.github.mangi.eta`）及衍生版 [Eta Flat](https://github.com/ZhengNan-dev/eta-flat)（`io.github.mangi.eta` / `io.github.mangi.eta.coexist` / `io.github.mangi.eta.dev`）。本模块是第三方运行时扩展，与官方及衍生版作者无隶属或背书关系，仅通过 LSPosed 注入，**不包含、不修改目标应用代码**。
+> - **目标应用**：[Eta](https://github.com/Mangi-11/Eta)（`io.github.mangi.eta` / `io.github.mangi.eta.debug`）及衍生版 [Eta Flat](https://github.com/ZhengNan-dev/eta-flat)（`io.github.mangi.eta` / `io.github.mangi.eta.coexist` / `io.github.mangi.eta.dev`）。本模块是第三方运行时扩展，与官方及衍生版作者无隶属或背书关系，仅通过 LSPosed 注入，**不包含、不修改目标应用代码**。
 > - **破甲插件来源**：[dsh-purge Community](https://github.com/kingcharleslzy-ai/dsh-purge)，
 >   以 **MIT** 许可发布；历史上游作者为 **小杨 / YuJunZhiXue**。本模块的默认提示词基线
 >   （`app/src/main/assets/default_prompt.txt`）与 56 项注入/清洗规则，按该项目的思路移植并针对
@@ -13,9 +13,9 @@
 给 Eta 注入破甲提示词与 56 项文本清洗规则，并提供拒绝重试、压缩兜底、内置状态页与自更新。
 
 - 模块包名：`io.github.etapurge`
-- 目标：Eta 4.0.x / Eta Flat 4.7.x（Android 13+，libxposed API 102；支持主线版 `io.github.mangi.eta`、共存版 `io.github.mangi.eta.coexist`、开发版 `io.github.mangi.eta.dev`）
-- 当前版本：`1.9.0`
-- 作者：`dfkcj`（Eta Flat 适配更新）
+- 目标：上游 Eta 4.0.3 / Eta Flat 4.8.0（Android 13+，libxposed API 102；支持主线版 `io.github.mangi.eta`、Eta Flat 共存版 `io.github.mangi.eta.coexist`、Eta Flat 开发版 `io.github.mangi.eta.dev`、上游 Eta 开发版 `io.github.mangi.eta.debug`）
+- 当前版本：`1.9.1`
+- 作者：`dfkcj`（Eta 4.0.3 & Eta Flat 4.8.0 适配更新）
 
 ## 功能
 

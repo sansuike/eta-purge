@@ -12,7 +12,7 @@ import zipfile
 import logging
 
 ANCHORS = {
-    "prompt.messages": [["<identity>", "<principles>"], ["memory_get", "skills_read"]],
+    "prompt.messages": [["<identity>", "<principles>"], ["memory_get", "skills_read"], ["app_functions", "<tool_routing>"]],
     "retry.complete": [["已重试", "已保留此前完成的工具结果"]],
     "compaction.compact": [["CONTEXT_CHECKPOINT_FAILED", "CONTEXT_SUMMARY_FAILED"], ["CONTEXT_CHECKPOINT_FAILED"]],
     "permission.permissions": [[

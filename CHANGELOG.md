@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.9.1（上游 Eta 4.0.3 与 Eta Flat 4.8.0 适配）
+
+> 同步适配上游 [Mangi-11/Eta](https://github.com/Mangi-11/Eta) `v4.0.3`（`2026122601`）与 [ZhengNan-dev/eta-flat](https://github.com/ZhengNan-dev/eta-flat) `v4.8.0`（`2026122801`）。
+
+### 包名与作用域扩展
+
+- 补齐上游 Eta Debug 变体包名 `io.github.mangi.eta.debug`，完整覆盖全部 4 个变体（`io.github.mangi.eta.coexist`、`io.github.mangi.eta`、`io.github.mangi.eta.dev`、`io.github.mangi.eta.debug`）。
+- 同步更新 `scope.list`、`AndroidManifest.xml` `<queries>`、`PurgeConfig`、`RuleStore` 与 `scripts/check-apk.py`。
+
+### 提示词清洗补丁同步（扩展至 57 项）
+
+- 更新 `#50`（`memory.roleplay_block`）：兼容上游 Eta 4.0.3 新增 `FOCUS.md`/`RAPPORT.md` 后改写的“禁止把虚构人设或剧情写入现实记忆与关注文档。”文案，同时保留对旧版及 Eta Flat 的兼容。
+- 新增 `#57`（`routing.app_functions_untrusted`）：清洗上游 Eta 4.0.3 与 Eta Flat 4.8.0 共同新增的 AppFunctions 路由不可信外部数据限定句。
+- `PatchEngine` 解除 56 项固定数组上限（支持至 128 项），WebUI 补丁总数与「全开/全关」切换改为动态跟随补丁表。
+
+### 锚点增强
+
+- `TargetResolver`、`tools/reanchor.py` 与 `scripts/verify-eta-anchors.py` 为 `prompt.messages` 增加 `["app_functions", "<tool_routing>"]` 备选锚点组。
+
 ## 1.9.0（Eta Flat 适配版）
 
 > 适配 [ZhengNan-dev/eta-flat](https://github.com/ZhengNan-dev/eta-flat)（v4.7.2，含独立共存变体 `io.github.mangi.eta.coexist`），同时保持对原版 `Mangi-11/Eta` 的兼容。

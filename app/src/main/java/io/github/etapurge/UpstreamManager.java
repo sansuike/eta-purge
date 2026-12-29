@@ -61,7 +61,7 @@ public final class UpstreamManager {
 
     /** 供索引常量使用（避免依赖 hook 包）。 */
     private static final class PatchEngineCount {
-        static final int COUNT = 56;
+        static final int COUNT = 57;
     }
 
     public static JSONObject status(Context ctx) {

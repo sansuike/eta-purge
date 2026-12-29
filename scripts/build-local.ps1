@@ -1,6 +1,6 @@
 param(
-    [string]$VersionName = "1.9.0",
-    [int]$VersionCode = 36,
+    [string]$VersionName = "1.9.1",
+    [int]$VersionCode = 37,
     [string]$SdkRoot = "",
     [string]$JavaHome = "",
     [string]$Keystore = "",

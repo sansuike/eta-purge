@@ -78,6 +78,7 @@ public final class TargetResolver {
                         { "<principles>", "<tool_routing>" },
                         { "</gui>", "</style>" },
                         { "memory_get", "skills_read" },
+                        { "app_functions", "<tool_routing>" },
                         { "手机状态、个人记录或实时信息" },
                 });
     }

@@ -76,6 +76,7 @@ def main():
             b"statusWriteError",
             b"moduleVersionSource",
             b"io.github.mangi.eta.coexist",
+            b"io.github.mangi.eta.debug",
             b"hasFlatSubagentArchitecture",
         ]:
             if needle not in dex:
@@ -105,6 +106,7 @@ def main():
             "io.github.mangi.eta",
             "io.github.mangi.eta.coexist",
             "io.github.mangi.eta.dev",
+            "io.github.mangi.eta.debug",
         ]
         if scope != expected_scope:
             errors.append(f"scope.list 内容异常: {scope}（期望 {expected_scope}）")
